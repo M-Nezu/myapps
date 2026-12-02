@@ -110,6 +110,18 @@
         <div id="coords" class="font-mono text-xs sm:text-sm tabular-nums truncate">--</div>
       </div>
       <div id="sync-status" class="flex items-center gap-1 text-xs text-gray-500 shrink-0" title="同期状態"></div>
+      <details id="filter-menu" class="relative shrink-0">
+        <summary id="btn-filter" aria-label="マークフィルタ" title="マークフィルタ: 全てのマークを表示"
+                 class="list-none cursor-pointer rounded-lg bg-gray-100 active:bg-gray-200 p-2">
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h18l-7 8v7l-4 2v-9z"/></svg>
+        </summary>
+        <fieldset class="absolute right-0 top-full mt-2 w-64 rounded-xl bg-white shadow-lg p-2 text-sm">
+          <legend class="sr-only">マークフィルタ</legend>
+          <label class="flex gap-2 items-center rounded-lg px-2 py-2"><input type="radio" name="map-filter" value="all" checked>全てのマークを表示</label>
+          <label class="flex gap-2 items-center rounded-lg px-2 py-2"><input type="radio" name="map-filter" value="house">家型のマークのみ表示</label>
+          <label class="flex gap-2 items-center rounded-lg px-2 py-2"><input id="filter-title" type="radio" name="map-filter" value="title" disabled>選択中のマークと同じナンバーのマークのみ表示</label>
+        </fieldset>
+      </details>
       <button id="btn-list" type="button" aria-label="マーク一覧"
               class="shrink-0 rounded-lg bg-gray-100 active:bg-gray-200 p-2">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
@@ -238,6 +250,7 @@
       faded: true,
       listSort: 'title',
       selectedMarkKey: null,
+      mapFilter: 'all',
       hereMarker: null,
       marks: new Map(),      // key(クライアント内一意) -> mark
       seq: 0,
@@ -320,6 +333,7 @@
       (marks || []).forEach(function (data) {
         addMarkToMap(newMark(data, true));
       });
+      syncMapMarkers();
       renderList();
       const all = Array.from(state.marks.values());
       if (all.length) {
@@ -426,10 +440,48 @@
       const marker = L.marker([mark.lat, mark.lng], { icon: markIcon(mark), keyboard: false });
       marker.markKey = mark.key;
       marker.markId = mark.id;
-      marker.on('popupopen', function () { state.selectedMarkKey = mark.key; });
+      marker.on('popupopen', function () { selectMark(mark); });
       marker.bindPopup(function () { return popupContent(mark); }, { autoPanPadding: [40, 90] });
-      marker.addTo(state.map);
       mark.marker = marker;
+    }
+
+    function syncMapMarkers() {
+      const selected = state.marks.get(state.selectedMarkKey);
+      const selectedAvailable = selected && !selected.removed;
+      $('filter-title').disabled = !selectedAvailable;
+      state.marks.forEach(function (mark) {
+        if (!mark.marker) return;
+        const visible = !mark.removed && (state.mapFilter === 'all' ||
+          (state.mapFilter === 'house' && mark.shape === 'house') ||
+          (state.mapFilter === 'title' && selectedAvailable && mark.title === selected.title));
+        if (visible && !state.map.hasLayer(mark.marker)) mark.marker.addTo(state.map);
+        else if (!visible && state.map.hasLayer(mark.marker)) removeMarkerFromMap(mark);
+      });
+    }
+
+    function selectMark(mark) {
+      if (state.selectedMarkKey === mark.key) return;
+      state.selectedMarkKey = mark.key;
+      syncMapMarkers();
+      renderList();
+    }
+
+    function forgetSelectedMark(mark) {
+      if (state.selectedMarkKey !== mark.key) return;
+      state.selectedMarkKey = null;
+      if (state.mapFilter === 'title') {
+        setMapFilter('all');
+        toast('選択中のマークがなくなったため、全てのマークを表示します');
+      }
+    }
+
+    function setMapFilter(filter) {
+      state.mapFilter = filter;
+      setChoice('map-filter', filter);
+      const labels = { all: '全てのマークを表示', house: '家型のマークのみ表示', title: '選択中のマークと同じナンバーのマークのみ表示' };
+      $('btn-filter').title = 'マークフィルタ: ' + labels[filter];
+      $('btn-filter').classList.toggle('text-blue-600', filter !== 'all');
+      syncMapMarkers();
     }
 
     function refreshMarker(mark) {
@@ -515,6 +567,7 @@
             applyFields(mark, mark.confirmed);
           }
           if (!mark.removed) refreshMarker(mark);
+          syncMapMarkers();
           if (state.modal && state.modal.key === mark.key && !state.positioning) {
             state.modal.lat = mark.lat;
             state.modal.lng = mark.lng;
@@ -529,7 +582,7 @@
       const now = new Date().toISOString();
       const mark = newMark(Object.assign({}, fields, { lat: lat, lng: lng, createdAt: now, updatedAt: now }), false);
       addMarkToMap(mark);
-      renderList();
+      selectMark(mark);
       const payload = Object.assign({}, fields, { lat: lat, lng: lng });
 
       enqueue(mark, function () {
@@ -543,6 +596,8 @@
           mark.removed = true;
           removeMarkerFromMap(mark);
           state.marks.delete(mark.key);
+          forgetSelectedMark(mark);
+          syncMapMarkers();
           toast('マークの保存に失敗しました: ' + errorMessage(err), 'error');
         });
       });
@@ -552,6 +607,7 @@
     function updateMarkFlow(mark, fields) {
       applyFields(mark, Object.assign({}, fields, { updatedAt: new Date().toISOString() }));
       refreshMarker(mark);
+      syncMapMarkers();
       renderList();
 
       enqueue(mark, function () {
@@ -563,6 +619,8 @@
             mark.removed = true;
             removeMarkerFromMap(mark);
             state.marks.delete(mark.key);
+            forgetSelectedMark(mark);
+            syncMapMarkers();
             toast('このマークは他の端末で削除されています', 'error');
           } else {
             toast('更新に失敗しました: ' + errorMessage(err), 'error');
@@ -574,16 +632,20 @@
     function deleteMarkFlow(mark) {
       mark.removed = true;
       removeMarkerFromMap(mark);
+      syncMapMarkers();
       renderList();
 
       enqueue(mark, function () {
-        if (!mark.id) { state.marks.delete(mark.key); return; }
+        if (!mark.id) { state.marks.delete(mark.key); forgetSelectedMark(mark); syncMapMarkers(); return; }
         return callGas('deleteMark', mark.id).then(function () {
           state.marks.delete(mark.key);
+          forgetSelectedMark(mark);
+          syncMapMarkers();
         }, function (err) {
           mark.removed = false;
           if (mark.confirmed) applyFields(mark, mark.confirmed);
-          addMarkToMap(mark);
+          refreshMarker(mark);
+          syncMapMarkers();
           toast('削除に失敗しました: ' + errorMessage(err), 'error');
         });
       });
@@ -617,8 +679,10 @@
             mark.removed = true;
             removeMarkerFromMap(mark);
             state.marks.delete(mark.key);
+            forgetSelectedMark(mark);
           }
         });
+        syncMapMarkers();
         renderList();
         toast('最新の状態に更新しました');
       }, function (err) {
@@ -640,6 +704,15 @@
       $('btn-opacity').addEventListener('click', toggleOpacity);
       $('btn-locate').addEventListener('click', locate);
       $('btn-list').addEventListener('click', openDrawer);
+      document.querySelectorAll('input[name="map-filter"]').forEach(function (input) {
+        input.addEventListener('change', function () {
+          setMapFilter(input.value);
+          $('filter-menu').open = false;
+        });
+      });
+      document.addEventListener('click', function (e) {
+        if (!$('filter-menu').contains(e.target)) $('filter-menu').open = false;
+      });
       $('btn-drawer-close').addEventListener('click', closeDrawer);
       $('drawer-backdrop').addEventListener('click', closeDrawer);
       $('btn-reload').addEventListener('click', reloadFromServer);
@@ -667,6 +740,7 @@
         if (e.key !== 'Escape') return;
         if (!$('modal').classList.contains('hidden')) closeModal();
         else if (state.positioning) finishPositioning(false);
+        else if ($('filter-menu').open) $('filter-menu').open = false;
         else closeDrawer();
       });
     }
@@ -772,6 +846,10 @@
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'w-full text-left px-4 py-3 flex items-center gap-3 active:bg-gray-100';
+        if (mark.key === state.selectedMarkKey) {
+          btn.classList.add('bg-gray-100');
+          btn.setAttribute('aria-current', 'true');
+        }
         btn.addEventListener('click', function () { focusMark(mark); });
 
         const icon = document.createElement('span');
@@ -819,9 +897,16 @@
     function focusMark(mark) {
       closeDrawer();
       if (!mark.marker || mark.removed) return;
-      state.selectedMarkKey = mark.key;
+      state.map.closePopup();
+      selectMark(mark);
       state.map.setView([mark.lat, mark.lng], Math.max(state.map.getZoom(), FOCUS_ZOOM));
-      setTimeout(function () { if (mark.marker && !mark.removed) mark.marker.openPopup(); }, 300);
+      if (!state.map.hasLayer(mark.marker)) {
+        toast('このマークは現在のフィルタで非表示です');
+        return;
+      }
+      setTimeout(function () {
+        if (mark.marker && !mark.removed && state.selectedMarkKey === mark.key && state.map.hasLayer(mark.marker)) mark.marker.openPopup();
+      }, 300);
     }
 
     // ---- モーダル ----
