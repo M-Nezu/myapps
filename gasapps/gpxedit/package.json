@@ -1,0 +1,11 @@
+{
+  "name": "gpxedit",
+  "private": true,
+  "description": "GPX編集 GAS Webアプリのテスト用設定 (GAS には push されない)",
+  "scripts": {
+    "test": "node --test test/*.test.cjs"
+  },
+  "devDependencies": {
+    "@xmldom/xmldom": "^0.9.12"
+  }
+}

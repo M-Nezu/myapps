@@ -1,0 +1,1626 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GPX編集</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+          integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    html, body { height: 100%; margin: 0; overflow: hidden; }
+    body { font-family: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; font-size: 14px; color: #111827; }
+    #app { position: fixed; inset: 0; display: flex; flex-direction: column; }
+
+    /* メニューバー */
+    #menubar { height: 34px; flex: none; display: flex; align-items: stretch; background: #f9fafb; border-bottom: 1px solid #d1d5db; user-select: none; z-index: 1000; }
+    .menu { position: relative; }
+    .menu-title { height: 100%; padding: 0 14px; background: none; border: none; font: inherit; cursor: default; }
+    .menu-title:hover, .menu.is-open .menu-title { background: #e5e7eb; }
+    .menu-list { display: none; position: absolute; left: 0; top: 100%; min-width: 240px; padding: 4px 0; background: #fff;
+                 border: 1px solid #d1d5db; border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,.15); }
+    .menu.is-open .menu-list { display: block; }
+    .menu-item { display: flex; justify-content: space-between; gap: 24px; width: 100%; padding: 6px 16px; background: none; border: none;
+                 font: inherit; text-align: left; cursor: default; }
+    .menu-item:hover:not(:disabled) { background: #2563eb; color: #fff; }
+    .menu-item:disabled { color: #9ca3af; }
+    .menu-item .shortcut { color: inherit; opacity: .7; font-size: 12px; }
+    .menu-sep { height: 1px; margin: 4px 0; background: #e5e7eb; }
+    #file-name { margin-left: auto; padding: 0 16px; display: flex; align-items: center; color: #374151; max-width: 50%;
+                 overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+    /* 地図 */
+    #map-wrap { position: relative; flex: 1; min-height: 0; }
+    #map { position: absolute; inset: 0; background: #f3f4f6; cursor: default; }
+    #map.is-grab { cursor: grab; }
+    #map.is-panning { cursor: grabbing; }
+    #map.is-move { cursor: move; }
+    #overlay { position: absolute; inset: 0; z-index: 450; pointer-events: none; }
+    #select-rect { position: absolute; z-index: 460; display: none; pointer-events: none; border: 1.5px dashed; }
+    #select-rect.mode-replace { border-color: #2563eb; background: rgba(37,99,235,.12); }
+    #select-rect.mode-add { border-color: #16a34a; background: rgba(22,163,74,.12); }
+    #select-rect.mode-remove { border-color: #dc2626; background: rgba(220,38,38,.12); }
+    .leaflet-container { font-family: inherit; }
+
+    /* 凡例 */
+    #legend { position: absolute; top: 10px; right: 10px; z-index: 900; max-width: 280px; background: rgba(255,255,255,.95);
+              border-radius: 6px; box-shadow: 0 1px 5px rgba(0,0,0,.3); font-size: 12px; }
+    #legend-list { max-height: 40vh; overflow-y: auto; padding: 4px 10px 8px; }
+    #legend.is-collapsed #legend-list { display: none; }
+    .legend-row { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
+    .legend-swatch { flex: none; width: 22px; height: 4px; border-radius: 2px; }
+    .legend-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+    /* 移動モードのバー */
+    #move-bar { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 950; display: none; align-items: center; gap: 12px;
+                padding: 8px 12px; background: #fffbeb; border: 1px solid #f59e0b; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,.2); }
+    #move-bar.is-shown { display: flex; }
+
+    /* ステータスバー */
+    #statusbar { height: 26px; flex: none; display: flex; align-items: center; gap: 20px; padding: 0 12px; background: #f9fafb;
+                 border-top: 1px solid #d1d5db; font-size: 12px; color: #374151; white-space: nowrap; }
+    #status-message { flex: 1; overflow: hidden; text-overflow: ellipsis; color: #1d4ed8; }
+    #status-pos { font-variant-numeric: tabular-nums; }
+
+    /* ダイアログ */
+    .dialog-backdrop { position: fixed; inset: 0; z-index: 2000; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.35); }
+    .dialog { background: #fff; border-radius: 10px; box-shadow: 0 20px 50px rgba(0,0,0,.3); max-width: calc(100vw - 40px); max-height: calc(100vh - 40px);
+              display: flex; flex-direction: column; }
+    .btn { padding: 6px 16px; border-radius: 6px; border: 1px solid #d1d5db; background: #fff; font: inherit; cursor: pointer; }
+    .btn:hover:not(:disabled) { background: #f3f4f6; }
+    .btn:disabled { opacity: .5; cursor: default; }
+    .btn-primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+    .btn-primary:hover:not(:disabled) { background: #1d4ed8; }
+    .btn-danger { background: #dc2626; border-color: #dc2626; color: #fff; }
+    .btn-danger:hover:not(:disabled) { background: #b91c1c; }
+    .file-row { display: grid; grid-template-columns: 24px 1fr 150px 80px; gap: 8px; align-items: center; padding: 6px 10px; cursor: default; user-select: none; }
+    .file-row:hover { background: #f3f4f6; }
+    .file-row.is-selected { background: #dbeafe; }
+    .file-row .sub { color: #6b7280; font-size: 12px; }
+
+    .spinner { width: 40px; height: 40px; border: 4px solid #e5e7eb; border-top-color: #2563eb; border-radius: 9999px; animation: spin 1s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    #loading { position: fixed; inset: 0; z-index: 3000; display: none; align-items: center; justify-content: center; background: rgba(255,255,255,.5); }
+    #loading.is-shown { display: flex; }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <header id="menubar">
+      <div class="menu" data-menu="file"><button class="menu-title" type="button">ファイル</button><div class="menu-list"></div></div>
+      <div class="menu" data-menu="edit"><button class="menu-title" type="button">編集</button><div class="menu-list"></div></div>
+      <div id="file-name">ファイルが開かれていません</div>
+    </header>
+    <div id="map-wrap">
+      <div id="map"></div>
+      <div id="legend" class="hidden">
+        <div class="flex items-center justify-between gap-2 px-2.5 py-1.5">
+          <span class="font-bold">トラック</span>
+          <button id="legend-toggle" type="button" class="text-gray-500 hover:text-gray-900 px-1" title="折りたたむ">▾</button>
+        </div>
+        <div id="legend-list"></div>
+      </div>
+      <div id="move-bar">
+        <span class="text-sm">移動モード: 選択した点をドラッグして移動します</span>
+        <button id="move-cancel" type="button" class="btn">キャンセル (Esc)</button>
+        <button id="move-confirm" type="button" class="btn btn-primary">確定 (Enter)</button>
+      </div>
+    </div>
+    <footer id="statusbar">
+      <span id="status-selection">選択: なし</span>
+      <span id="status-message"></span>
+      <span id="status-pos"></span>
+    </footer>
+  </div>
+  <div id="loading"><div class="spinner"></div></div>
+
+  <!-- ================================================================
+       GPX の解析・編集・保存文字列の生成と、選択のロジック。
+       ページの DOM や Leaflet に依存しない (テストから取り出して実行する)。
+       ================================================================ -->
+  <script id="gpx-core">
+    const TRACK_COLORS = ['#e6194b', '#2563eb', '#16a34a', '#f58231', '#911eb4', '#00b8d9', '#f032e6', '#84cc16', '#a0522d', '#ff69b4'];
+    const HISTORY_LIMIT = 100;
+    const MAX_MERCATOR_LAT = 85.0511287798;
+
+    class GpxError extends Error {}
+
+    /** GPX の文字列を解析して編集用のモデルを作る。DOMParserImpl はブラウザの DOMParser 等。 */
+    function parseGpx(text, DOMParserImpl) {
+      const source = String(text || '').replace(/^\uFEFF/, '');
+      let doc = null;
+      try {
+        doc = new DOMParserImpl().parseFromString(source, 'application/xml');
+      } catch (err) {
+        doc = null;
+      }
+      if (!doc || !doc.documentElement || doc.getElementsByTagName('parsererror').length) {
+        throw new GpxError('GPXファイルとして読み込めません（XMLの形式が正しくありません）。');
+      }
+      const root = doc.documentElement;
+      if (root.localName !== 'gpx') {
+        throw new GpxError('GPXファイルではありません（ルート要素が gpx ではありません）。');
+      }
+      const model = {
+        doc, root, ns: root.namespaceURI || null,
+        waypoints: [], tracks: [], trackPoints: [],
+        ptByEl: new Map(), trkByEl: new Map(),
+        // 要素と点・トラックの対応。削除して元に戻しても同じオブジェクト (選択・色) を使うため、消さずに持つ
+        ptCache: new WeakMap(), trkCache: new WeakMap(),
+        nextPointId: 1, nextTrackIndex: 0
+      };
+      rebuildModel(model);
+      return model;
+    }
+
+    function childElements(el) {
+      const list = [];
+      const nodes = el.childNodes;
+      for (let i = 0; i < nodes.length; i++) if (nodes[i].nodeType === 1) list.push(nodes[i]);
+      return list;
+    }
+
+    function isGpxElement(model, el, name) {
+      return el.localName === name && (el.namespaceURI || null) === model.ns;
+    }
+
+    function childText(model, el, name) {
+      const child = childElements(el).find(c => isGpxElement(model, c, name));
+      return child ? String(child.textContent || '').trim() : '';
+    }
+
+    function countChildren(model, el, name) {
+      return childElements(el).filter(c => isGpxElement(model, c, name)).length;
+    }
+
+    /** Web メルカトルでズーム0 (256px) の世界座標に変換する。 */
+    function projectLatLon(lat, lon) {
+      const clamped = Math.max(-MAX_MERCATOR_LAT, Math.min(MAX_MERCATOR_LAT, lat));
+      const sin = Math.sin(clamped * Math.PI / 180);
+      return {
+        x: (lon + 180) / 360 * 256,
+        y: (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * 256
+      };
+    }
+
+    function readPoint(model, el, kind) {
+      const lat = parseFloat(el.getAttribute('lat'));
+      const lon = parseFloat(el.getAttribute('lon'));
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+      let pt = model.ptCache.get(el);
+      if (!pt) {
+        pt = { id: model.nextPointId++, kind, el };
+        model.ptCache.set(el, pt);
+      }
+      pt.lat = lat;
+      pt.lon = lon;
+      const p = projectLatLon(lat, lon);
+      pt.px = p.x;
+      pt.py = p.y;
+      if (kind === 'wpt') pt.name = childText(model, el, 'name');
+      return pt;
+    }
+
+    /** DOM の現在の内容から点とトラックの一覧を作り直す。既存の点・トラックのオブジェクトは再利用する。 */
+    function rebuildModel(model) {
+      const ptByEl = new Map();
+      const trkByEl = new Map();
+      const waypoints = [];
+      const tracks = [];
+      const trackPoints = [];
+      for (const el of childElements(model.root)) {
+        if (isGpxElement(model, el, 'wpt')) {
+          const pt = readPoint(model, el, 'wpt');
+          if (pt) { pt.track = null; pt.seg = null; waypoints.push(pt); ptByEl.set(el, pt); }
+        } else if (isGpxElement(model, el, 'trk')) {
+          let trk = model.trkCache.get(el);
+          if (!trk) {
+            const index = model.nextTrackIndex++;
+            trk = {
+              el, index,
+              name: childText(model, el, 'name') || ('トラック' + (index + 1)),
+              color: TRACK_COLORS[index % TRACK_COLORS.length]
+            };
+            model.trkCache.set(el, trk);
+          }
+          trk.segments = [];
+          for (const segEl of childElements(el)) {
+            if (!isGpxElement(model, segEl, 'trkseg')) continue;
+            const seg = { el: segEl, points: [] };
+            for (const ptEl of childElements(segEl)) {
+              if (!isGpxElement(model, ptEl, 'trkpt')) continue;
+              const pt = readPoint(model, ptEl, 'trkpt');
+              if (!pt) continue;
+              pt.track = trk;
+              pt.seg = seg;
+              seg.points.push(pt);
+              trackPoints.push(pt);
+              ptByEl.set(ptEl, pt);
+            }
+            trk.segments.push(seg);
+          }
+          tracks.push(trk);
+          trkByEl.set(el, trk);
+        }
+      }
+      Object.assign(model, { waypoints, tracks, trackPoints, ptByEl, trkByEl });
+      return model;
+    }
+
+    function allPoints(model) {
+      return model.waypoints.concat(model.trackPoints);
+    }
+
+    function pointCount(track) {
+      return track.segments.reduce((sum, seg) => sum + seg.points.length, 0);
+    }
+
+    /** 全点が入る範囲 { south, west, north, east }。点がなければ null。 */
+    function computeBounds(model) {
+      let south = Infinity, west = Infinity, north = -Infinity, east = -Infinity;
+      for (const pt of allPoints(model)) {
+        if (pt.lat < south) south = pt.lat;
+        if (pt.lat > north) north = pt.lat;
+        if (pt.lon < west) west = pt.lon;
+        if (pt.lon > east) east = pt.lon;
+      }
+      return south === Infinity ? null : { south, west, north, east };
+    }
+
+    /** 座標を小数点以下7桁に丸めた文字列にする (末尾の0は省く)。 */
+    function formatCoord(value) {
+      let text = Number(value).toFixed(7).replace(/0+$/, '').replace(/\.$/, '');
+      if (text === '-0') text = '0';
+      return text;
+    }
+
+    function clampLat(lat) {
+      return Math.max(-90, Math.min(90, lat));
+    }
+
+    function wrapLon(lon) {
+      if (lon >= -180 && lon <= 180) return lon;
+      return ((lon + 180) % 360 + 360) % 360 - 180;
+    }
+
+    // ------------------------------------------------------------ 編集
+
+    /** 要素を取り除き、元に戻すための情報を records に積む。直前の空白だけのテキストも一緒に取り除く。 */
+    function removeNode(node, records) {
+      const parent = node.parentNode;
+      const prev = node.previousSibling;
+      records.push({ node, parent, next: node.nextSibling });
+      parent.removeChild(node);
+      if (prev && prev.nodeType === 3 && /^\s*$/.test(prev.nodeValue)) {
+        records.push({ node: prev, parent, next: prev.nextSibling });
+        parent.removeChild(prev);
+      }
+    }
+
+    /** 点を削除する。空になったトラックセグメント・トラックも取り除く。戻り値は元に戻すための記録。 */
+    function deletePoints(model, points) {
+      const records = [];
+      const segs = new Set();
+      const targets = points.filter(pt => pt.el.parentNode);
+      for (const pt of targets) {
+        if (pt.kind === 'trkpt') segs.add(pt.seg.el);
+        removeNode(pt.el, records);
+      }
+      const trks = new Set();
+      for (const segEl of segs) {
+        if (countChildren(model, segEl, 'trkpt') === 0 && segEl.parentNode) {
+          trks.add(segEl.parentNode);
+          removeNode(segEl, records);
+        }
+      }
+      for (const trkEl of trks) {
+        if (countChildren(model, trkEl, 'trkseg') === 0 && trkEl.parentNode) removeNode(trkEl, records);
+      }
+      rebuildModel(model);
+      return { type: 'delete', points: targets, records };
+    }
+
+    /** 点を同じ量 (緯度・経度の差) だけ移動する。戻り値は元に戻すための記録。 */
+    function movePoints(model, points, dLat, dLon) {
+      const items = [];
+      for (const pt of points) {
+        items.push({ pt, lat: pt.el.getAttribute('lat'), lon: pt.el.getAttribute('lon') });
+        pt.el.setAttribute('lat', formatCoord(clampLat(pt.lat + dLat)));
+        pt.el.setAttribute('lon', formatCoord(wrapLon(pt.lon + dLon)));
+      }
+      rebuildModel(model);
+      return { type: 'move', points: points.slice(), items };
+    }
+
+    /** 削除・移動を取り消す。戻り値は取り消した操作の対象の点 (モデルに残っているもの)。 */
+    function undoRecord(model, record) {
+      if (record.type === 'delete') {
+        for (let i = record.records.length - 1; i >= 0; i--) {
+          const r = record.records[i];
+          r.parent.insertBefore(r.node, r.next || null);
+        }
+      } else if (record.type === 'move') {
+        for (const item of record.items) {
+          item.pt.el.setAttribute('lat', item.lat);
+          item.pt.el.setAttribute('lon', item.lon);
+        }
+      }
+      rebuildModel(model);
+      return record.points.filter(pt => model.ptByEl.get(pt.el) === pt);
+    }
+
+    /** 保存する文字列を作る。先頭に XML 宣言を付ける。 */
+    function serializeGpx(model, XMLSerializerImpl) {
+      let text = new XMLSerializerImpl().serializeToString(model.doc);
+      text = text.replace(/^\s*<\?xml[^?]*\?>\s*/, '');
+      if (!/\n$/.test(text)) text += '\n';
+      return '<?xml version="1.0" encoding="UTF-8"?>\n' + text;
+    }
+
+    // ------------------------------------------------------------ 元に戻す
+
+    function createHistory(limit) {
+      return { stack: [], limit: limit || HISTORY_LIMIT, nextId: 1, savedId: null };
+    }
+
+    function pushHistory(history, record) {
+      record.id = history.nextId++;
+      history.stack.push(record);
+      while (history.stack.length > history.limit) history.stack.shift();
+    }
+
+    function popHistory(history) {
+      return history.stack.pop() || null;
+    }
+
+    function topHistoryId(history) {
+      const top = history.stack[history.stack.length - 1];
+      return top ? top.id : null;
+    }
+
+    function markSaved(history) {
+      history.savedId = topHistoryId(history);
+    }
+
+    function isDirty(history) {
+      return topHistoryId(history) !== history.savedId;
+    }
+
+    // ------------------------------------------------------------ 選択
+
+    /** 修飾キーから選択の方法を決める。Ctrl (Mac は Cmd) が優先。 */
+    function selectionMode(event) {
+      if (event.ctrlKey || event.metaKey) return 'remove';
+      if (event.shiftKey) return 'add';
+      return 'replace';
+    }
+
+    /** (x, y) から tol 以内で最も近い点。ウェイポイントを優先する。toScreen(pt) は画面座標 {x, y} を返す。 */
+    function pickPoint(model, toScreen, x, y, tol, filter) {
+      const nearest = list => {
+        let best = null, bestDist = tol * tol;
+        for (const pt of list) {
+          if (filter && !filter(pt)) continue;
+          const p = toScreen(pt);
+          const d = (p.x - x) * (p.x - x) + (p.y - y) * (p.y - y);
+          if (d <= bestDist) { best = pt; bestDist = d; }
+        }
+        return best;
+      };
+      return nearest(model.waypoints) || nearest(model.trackPoints);
+    }
+
+    /** 画面上の四角形 (2頂点) の内側にある点。 */
+    function pointsInRect(model, toScreen, x1, y1, x2, y2) {
+      const left = Math.min(x1, x2), right = Math.max(x1, x2);
+      const top = Math.min(y1, y2), bottom = Math.max(y1, y2);
+      return allPoints(model).filter(pt => {
+        const p = toScreen(pt);
+        return p.x >= left && p.x <= right && p.y >= top && p.y <= bottom;
+      });
+    }
+
+    /** 対象の点で選択を変える (replace: 置き換え、add: 追加、remove: 解除)。新しい Set を返す。 */
+    function applySelection(selected, targets, mode) {
+      if (mode === 'replace') return new Set(targets);
+      const next = new Set(selected);
+      for (const pt of targets) {
+        if (mode === 'add') next.add(pt); else next.delete(pt);
+      }
+      return next;
+    }
+
+    /** 点のクリックによる選択。点のない所のクリックは、修飾キーなしなら全解除、ありなら何もしない。 */
+    function clickSelection(selected, hit, mode) {
+      if (!hit) return mode === 'replace' ? new Set() : selected;
+      return applySelection(selected, [hit], mode);
+    }
+  </script>
+
+  <!-- ================================================================
+       アプリ本体 (画面・地図・操作・サーバー通信)
+       ================================================================ -->
+  <script>
+    'use strict';
+
+    const GOOGLE_STANDARD_URL = 'https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}';
+    const GOOGLE_NO_POI_URL = 'https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}&apistyle=s.t%3A2%7Cp.v%3Aoff';
+    const GOOGLE_SATELLITE_URL = 'https://mt{s}.google.com/vt/lyrs=s&x={x}&y={y}&z={z}';
+    const JAPAN_BOUNDS = [[24, 122], [46, 146]];
+    const POINT_ZOOM = 14;
+    const HIT_TOLERANCE = 8;
+    const CLICK_THRESHOLD = 4;
+    const LAST_FOLDER_KEY = 'gpxedit.lastFolder';
+    const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+
+    const $ = id => document.getElementById(id);
+
+    const app = {
+      map: null,
+      canvas: null,
+      model: null,
+      file: null,           // { id, name, folderId, folderName, lastUpdated, canEdit }
+      selected: new Set(),
+      history: createHistory(HISTORY_LIMIT),
+      moveMode: false,
+      moveDelta: { lat: 0, lon: 0 },
+      moveCache: null,      // 移動中の点の表示位置 (Map<pt, {x, y}>)
+      drag: null,
+      busy: false,
+      dialogs: 0,
+      openMenu: null,
+      drawPending: false,
+      messageTimer: null
+    };
+
+    // ------------------------------------------------------------ サーバー通信
+
+    function callServer(name, ...args) {
+      if (typeof google === 'undefined' || !google.script || !google.script.run) {
+        return devServer(name, args);
+      }
+      return new Promise((resolve, reject) => {
+        google.script.run.withSuccessHandler(resolve).withFailureHandler(reject)[name](...args);
+      });
+    }
+
+    async function withLoading(task) {
+      app.busy = true;
+      $('loading').classList.add('is-shown');
+      updateUi();
+      try {
+        return await task();
+      } finally {
+        app.busy = false;
+        $('loading').classList.remove('is-shown');
+        updateUi();
+      }
+    }
+
+    function errorMessage(err) {
+      return String(err && err.message || err || '不明なエラー').replace(/^(Exception|Error):\s*/, '');
+    }
+
+    // ------------------------------------------------------------ 地図
+
+    function initMap() {
+      const map = L.map('map', {
+        zoomControl: false,
+        dragging: false,
+        boxZoom: false,
+        doubleClickZoom: false,
+        keyboard: false,
+        zoomAnimation: false,
+        attributionControl: true
+      });
+      const tileOptions = { subdomains: '0123', maxZoom: 21, maxNativeZoom: 20, attribution: '&copy; Google' };
+      const baseLayers = {
+        '地図（標準）': L.tileLayer(GOOGLE_STANDARD_URL, tileOptions),
+        '地図（施設アイコン無し）': L.tileLayer(GOOGLE_NO_POI_URL, tileOptions),
+        '航空写真': L.tileLayer(GOOGLE_SATELLITE_URL, tileOptions)
+      };
+      baseLayers['地図（標準）'].addTo(map);
+      L.control.layers(baseLayers, null, { position: 'bottomleft' }).addTo(map);
+      L.control.zoom({ position: 'bottomright', zoomInTitle: '拡大', zoomOutTitle: '縮小' }).addTo(map);
+      map.fitBounds(JAPAN_BOUNDS);
+
+      const canvas = document.createElement('canvas');
+      canvas.id = 'overlay';
+      map.getContainer().appendChild(canvas);
+      const rect = document.createElement('div');
+      rect.id = 'select-rect';
+      map.getContainer().appendChild(rect);
+
+      app.map = map;
+      app.canvas = canvas;
+      map.on('move zoom resize viewreset', scheduleDraw);
+      window.addEventListener('resize', () => { map.invalidateSize(); scheduleDraw(); });
+      scheduleDraw();
+    }
+
+    function fitToData() {
+      const bounds = app.model && computeBounds(app.model);
+      if (!bounds) return;
+      if (bounds.south === bounds.north && bounds.west === bounds.east) {
+        app.map.setView([bounds.south, bounds.west], 16);
+      } else {
+        app.map.fitBounds([[bounds.south, bounds.west], [bounds.north, bounds.east]], { padding: [40, 40] });
+      }
+    }
+
+    /** 画面 (地図のコンテナ) 上の座標に変換する関数を作る。移動モード中の選択点は移動後の位置を返す。 */
+    function screenProjector() {
+      const map = app.map;
+      const zoom = map.getZoom();
+      const scale = Math.pow(2, zoom);
+      const origin = map.project(map.containerPointToLatLng([0, 0]), zoom);
+      const cache = app.moveMode ? app.moveCache : null;
+      return pt => {
+        const moved = cache && cache.get(pt);
+        const px = moved ? moved.x : pt.px;
+        const py = moved ? moved.y : pt.py;
+        return { x: px * scale - origin.x, y: py * scale - origin.y };
+      };
+    }
+
+    function updateMoveCache() {
+      const cache = new Map();
+      const { lat, lon } = app.moveDelta;
+      for (const pt of app.selected) {
+        cache.set(pt, projectLatLon(clampLat(pt.lat + lat), wrapLon(pt.lon + lon)));
+      }
+      app.moveCache = cache;
+    }
+
+    function scheduleDraw() {
+      if (app.drawPending) return;
+      app.drawPending = true;
+      requestAnimationFrame(() => { app.drawPending = false; draw(); });
+    }
+
+    function draw() {
+      const canvas = app.canvas;
+      const size = app.map.getSize();
+      const ratio = window.devicePixelRatio || 1;
+      if (canvas.width !== Math.round(size.x * ratio) || canvas.height !== Math.round(size.y * ratio)) {
+        canvas.width = Math.round(size.x * ratio);
+        canvas.height = Math.round(size.y * ratio);
+        canvas.style.width = size.x + 'px';
+        canvas.style.height = size.y + 'px';
+      }
+      const ctx = canvas.getContext('2d');
+      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+      ctx.clearRect(0, 0, size.x, size.y);
+      const model = app.model;
+      if (!model) return;
+
+      const toScreen = screenProjector();
+      const visible = p => p.x >= -10 && p.y >= -10 && p.x <= size.x + 10 && p.y <= size.y + 10;
+      const showPoints = app.map.getZoom() >= POINT_ZOOM;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+
+      // トラックの線
+      for (const trk of model.tracks) {
+        ctx.strokeStyle = trk.color;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        for (const seg of trk.segments) {
+          seg.points.forEach((pt, i) => {
+            const p = toScreen(pt);
+            if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y);
+          });
+        }
+        ctx.stroke();
+      }
+
+      // トラックポイント
+      if (showPoints) {
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = '#ffffff';
+        for (const trk of model.tracks) {
+          ctx.fillStyle = trk.color;
+          for (const seg of trk.segments) {
+            for (const pt of seg.points) {
+              const p = toScreen(pt);
+              if (!visible(p) || app.selected.has(pt)) continue;
+              ctx.beginPath();
+              ctx.arc(p.x, p.y, 3, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+            }
+          }
+        }
+      }
+
+      // 選択中のトラックポイント
+      ctx.fillStyle = '#facc15';
+      ctx.strokeStyle = '#111827';
+      ctx.lineWidth = 1.5;
+      for (const pt of app.selected) {
+        if (pt.kind !== 'trkpt') continue;
+        const p = toScreen(pt);
+        if (!visible(p)) continue;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // ウェイポイント
+      ctx.font = 'bold 12px system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif';
+      ctx.textBaseline = 'middle';
+      for (const pt of model.waypoints) {
+        const p = toScreen(pt);
+        if (!visible(p) && !pt.name) continue;
+        const selected = app.selected.has(pt);
+        const half = selected ? 7 : 5;
+        ctx.fillStyle = selected ? '#facc15' : '#dc2626';
+        ctx.strokeStyle = selected ? '#111827' : '#ffffff';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.rect(p.x - half, p.y - half, half * 2, half * 2);
+        ctx.fill();
+        ctx.stroke();
+        if (!selected) {
+          ctx.strokeStyle = '#7f1d1d';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(p.x - half - 1.5, p.y - half - 1.5, half * 2 + 3, half * 2 + 3);
+        }
+        if (pt.name) {
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = '#ffffff';
+          ctx.fillStyle = '#111827';
+          ctx.strokeText(pt.name, p.x + half + 4, p.y);
+          ctx.fillText(pt.name, p.x + half + 4, p.y);
+        }
+      }
+    }
+
+    // ------------------------------------------------------------ マウス操作
+
+    function containerPoint(event) {
+      const r = app.map.getContainer().getBoundingClientRect();
+      return { x: event.clientX - r.left, y: event.clientY - r.top };
+    }
+
+    function initMouse() {
+      const container = app.map.getContainer();
+      container.addEventListener('mousedown', onMouseDown);
+      container.addEventListener('contextmenu', e => e.preventDefault());
+      container.addEventListener('mousemove', e => {
+        if (e.target.closest && e.target.closest('.leaflet-control')) return;
+        const ll = app.map.containerPointToLatLng(L.point(containerPoint(e).x, containerPoint(e).y));
+        $('status-pos').textContent = ll.lat.toFixed(6) + ', ' + ll.lng.toFixed(6);
+      });
+      container.addEventListener('mouseleave', () => { $('status-pos').textContent = ''; });
+      window.addEventListener('mousemove', onMouseMove);
+      window.addEventListener('mouseup', onMouseUp);
+    }
+
+    function onMouseDown(e) {
+      if (e.target.closest && e.target.closest('.leaflet-control')) return;
+      if (app.busy || app.dialogs > 0 || app.drag) return;
+      closeMenus();
+      const pos = containerPoint(e);
+      if (e.button === 1) {
+        // 中ボタン: すぐにパン
+        e.preventDefault();
+        app.drag = { type: 'left', button: 1, start: pos, last: pos, panning: true };
+        updateCursor();
+        return;
+      }
+      if (e.button === 0) {
+        // 左ボタン: 移動モードで選択中の点ならその点の移動、それ以外は動かせばパン・動かさなければクリック選択
+        e.preventDefault();
+        if (app.moveMode && app.model) {
+          const hit = pickPoint(app.model, screenProjector(), pos.x, pos.y, HIT_TOLERANCE, pt => app.selected.has(pt));
+          if (hit) {
+            app.drag = {
+              type: 'move', button: 0,
+              startLatLng: app.map.containerPointToLatLng(L.point(pos.x, pos.y)),
+              base: { ...app.moveDelta }
+            };
+            return;
+          }
+        }
+        app.drag = { type: 'left', button: 0, start: pos, last: pos, panning: false };
+        return;
+      }
+      if (e.button === 2 && app.model && !app.moveMode) {
+        // 右ボタン: ドラッグで範囲選択
+        e.preventDefault();
+        app.drag = { type: 'rect', button: 2, start: pos, isRect: false };
+      }
+    }
+
+    function onMouseMove(e) {
+      const drag = app.drag;
+      if (!drag) return;
+      const pos = containerPoint(e);
+      if (drag.type === 'left') {
+        if (!drag.panning && Math.hypot(pos.x - drag.start.x, pos.y - drag.start.y) >= CLICK_THRESHOLD) {
+          drag.panning = true;
+          updateCursor();
+        }
+        if (drag.panning) {
+          app.map.panBy([drag.last.x - pos.x, drag.last.y - pos.y], { animate: false });
+          drag.last = pos;
+        }
+      } else if (drag.type === 'move') {
+        const ll = app.map.containerPointToLatLng(L.point(pos.x, pos.y));
+        app.moveDelta = {
+          lat: drag.base.lat + (ll.lat - drag.startLatLng.lat),
+          lon: drag.base.lon + (ll.lng - drag.startLatLng.lng)
+        };
+        updateMoveCache();
+        scheduleDraw();
+      } else if (drag.type === 'rect') {
+        if (!drag.isRect && Math.hypot(pos.x - drag.start.x, pos.y - drag.start.y) >= CLICK_THRESHOLD) drag.isRect = true;
+        if (drag.isRect) showSelectRect(drag.start, pos, selectionMode(e));
+      }
+    }
+
+    function onMouseUp(e) {
+      const drag = app.drag;
+      if (!drag || e.button !== drag.button) return;
+      app.drag = null;
+      updateCursor();
+      if (!app.model) return;
+      const mode = selectionMode(e);
+      if (drag.type === 'left') {
+        // クリック (パンしなかった左ボタン) は点の選択。移動モード中は選択を変えない
+        if (drag.panning || drag.button !== 0 || app.moveMode) return;
+        const hit = pickPoint(app.model, screenProjector(), drag.start.x, drag.start.y, HIT_TOLERANCE);
+        setSelection(clickSelection(app.selected, hit, mode));
+      } else if (drag.type === 'rect') {
+        if (!drag.isRect) return;
+        hideSelectRect();
+        const pos = containerPoint(e);
+        const targets = pointsInRect(app.model, screenProjector(), drag.start.x, drag.start.y, pos.x, pos.y);
+        setSelection(applySelection(app.selected, targets, mode));
+      }
+    }
+
+    function showSelectRect(a, b, mode) {
+      const rect = $('select-rect');
+      rect.className = 'mode-' + mode;
+      Object.assign(rect.style, {
+        display: 'block',
+        left: Math.min(a.x, b.x) + 'px',
+        top: Math.min(a.y, b.y) + 'px',
+        width: Math.abs(a.x - b.x) + 'px',
+        height: Math.abs(a.y - b.y) + 'px'
+      });
+    }
+
+    function hideSelectRect() {
+      $('select-rect').style.display = 'none';
+    }
+
+    function updateCursor() {
+      const el = app.map.getContainer();
+      const panning = !!(app.drag && app.drag.type === 'left' && app.drag.panning);
+      el.classList.toggle('is-panning', panning);
+      el.classList.toggle('is-grab', !panning && !app.moveMode);
+      el.classList.toggle('is-move', !panning && app.moveMode);
+    }
+
+    function setSelection(selected) {
+      app.selected = selected;
+      updateUi();
+      scheduleDraw();
+    }
+
+    // ------------------------------------------------------------ コマンド
+
+    const hasFile = () => !!app.model;
+    const hasSelection = () => app.selected.size > 0;
+    const idle = () => !app.moveMode && !app.busy;
+
+    const COMMANDS = {
+      open: { label: '開く…', key: 'O', enabled: () => idle(), run: openFileDialog },
+      save: { label: '上書き保存', key: 'S', enabled: () => idle() && hasFile() && app.file.canEdit !== false, run: saveFile },
+      saveAs: { label: '名前を付けて保存…', key: 'S', shift: true, enabled: () => idle() && hasFile(), run: saveFileAs },
+      close: { label: '閉じる', enabled: () => idle() && hasFile(), run: closeFile },
+      undo: { label: '元に戻す', key: 'Z', enabled: () => idle() && app.history.stack.length > 0, run: undo },
+      delete: { label: '削除', plainKey: 'Delete', enabled: () => idle() && hasSelection(), run: deleteSelection },
+      move: { label: '移動', plainKey: 'M', enabled: () => idle() && hasSelection(), run: enterMoveMode },
+      selectAll: { label: 'すべて選択', key: 'A', enabled: () => idle() && hasFile(), run: selectAll },
+      clearSelection: { label: '選択解除', plainKey: 'Esc', enabled: () => idle() && hasSelection(), run: () => setSelection(new Set()) }
+    };
+
+    const MENUS = {
+      file: ['open', '-', 'save', 'saveAs', '-', 'close'],
+      edit: ['undo', '-', 'delete', 'move', '-', 'selectAll', 'clearSelection']
+    };
+
+    function shortcutLabel(cmd) {
+      if (cmd.plainKey) return cmd.plainKey;
+      if (!cmd.key) return '';
+      if (IS_MAC) return (cmd.shift ? '⇧' : '') + '⌘' + cmd.key;
+      return 'Ctrl+' + (cmd.shift ? 'Shift+' : '') + cmd.key;
+    }
+
+    function runCommand(name) {
+      const cmd = COMMANDS[name];
+      closeMenus();
+      if (!cmd || !cmd.enabled()) return;
+      Promise.resolve(cmd.run()).catch(err => showMessageDialog('エラー', errorMessage(err)));
+    }
+
+    function initMenus() {
+      for (const menu of document.querySelectorAll('.menu')) {
+        const list = menu.querySelector('.menu-list');
+        for (const name of MENUS[menu.dataset.menu]) {
+          if (name === '-') {
+            list.insertAdjacentHTML('beforeend', '<div class="menu-sep"></div>');
+            continue;
+          }
+          const cmd = COMMANDS[name];
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'menu-item';
+          button.dataset.command = name;
+          button.innerHTML = '<span></span><span class="shortcut"></span>';
+          button.children[0].textContent = cmd.label;
+          button.children[1].textContent = shortcutLabel(cmd);
+          button.addEventListener('click', () => runCommand(name));
+          list.appendChild(button);
+        }
+        const title = menu.querySelector('.menu-title');
+        title.addEventListener('mousedown', e => {
+          e.preventDefault();
+          if (app.openMenu === menu) closeMenus(); else openMenu(menu);
+        });
+        title.addEventListener('mouseenter', () => { if (app.openMenu && app.openMenu !== menu) openMenu(menu); });
+      }
+      document.addEventListener('mousedown', e => {
+        if (app.openMenu && !app.openMenu.contains(e.target)) closeMenus();
+      });
+    }
+
+    function openMenu(menu) {
+      closeMenus();
+      updateUi();
+      menu.classList.add('is-open');
+      app.openMenu = menu;
+    }
+
+    function closeMenus() {
+      if (!app.openMenu) return;
+      app.openMenu.classList.remove('is-open');
+      app.openMenu = null;
+    }
+
+    // ------------------------------------------------------------ キーボード
+
+    function isTyping(target) {
+      return target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
+    }
+
+    function initKeyboard() {
+      document.addEventListener('keydown', e => {
+        if (app.dialogs > 0 || isTyping(e.target)) return;
+        const mod = IS_MAC ? e.metaKey : e.ctrlKey;
+        const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+        let command = null;
+        if (mod && key === 'o') command = 'open';
+        else if (mod && key === 's') command = e.shiftKey ? 'saveAs' : 'save';
+        else if (mod && key === 'z' && !e.shiftKey) command = 'undo';
+        else if (mod && key === 'a') command = 'selectAll';
+        else if (!mod && !e.altKey && (key === 'Delete' || key === 'Backspace')) command = 'delete';
+        else if (!mod && !e.altKey && key === 'm') command = 'move';
+        else if (key === 'Escape') {
+          e.preventDefault();
+          if (app.openMenu) closeMenus();
+          else if (app.moveMode) cancelMove();
+          else runCommand('clearSelection');
+          return;
+        } else if (key === 'Enter' && app.moveMode) {
+          e.preventDefault();
+          confirmMove();
+          return;
+        }
+        if (command) {
+          e.preventDefault();
+          runCommand(command);
+        }
+      });
+    }
+
+    // ------------------------------------------------------------ 画面の更新
+
+    function updateUi() {
+      for (const button of document.querySelectorAll('.menu-item')) {
+        button.disabled = !COMMANDS[button.dataset.command].enabled();
+      }
+      const dirty = app.model && isDirty(app.history);
+      $('file-name').textContent = app.file ? (dirty ? '● ' : '') + app.file.name + (app.file.canEdit === false ? '（閲覧のみ）' : '') : 'ファイルが開かれていません';
+      $('file-name').title = app.file ? app.file.name : '';
+      let wpt = 0, trkpt = 0;
+      for (const pt of app.selected) { if (pt.kind === 'wpt') wpt++; else trkpt++; }
+      $('status-selection').textContent = app.model
+        ? '選択: ウェイポイント ' + wpt + ' / トラックポイント ' + trkpt +
+          '（全 ' + app.model.waypoints.length + ' / ' + app.model.trackPoints.length + '）'
+        : '選択: なし';
+      $('move-bar').classList.toggle('is-shown', app.moveMode);
+      updateCursor();
+    }
+
+    function renderLegend() {
+      const legend = $('legend');
+      const list = $('legend-list');
+      list.innerHTML = '';
+      const tracks = app.model ? app.model.tracks : [];
+      legend.classList.toggle('hidden', tracks.length === 0);
+      for (const trk of tracks) {
+        const row = document.createElement('div');
+        row.className = 'legend-row';
+        row.innerHTML = '<span class="legend-swatch"></span><span class="legend-name"></span><span class="text-gray-500 ml-auto"></span>';
+        row.children[0].style.background = trk.color;
+        row.children[1].textContent = trk.name;
+        row.children[1].title = trk.name;
+        row.children[2].textContent = pointCount(trk);
+        list.appendChild(row);
+      }
+    }
+
+    function flash(message) {
+      $('status-message').textContent = message;
+      clearTimeout(app.messageTimer);
+      app.messageTimer = setTimeout(() => { $('status-message').textContent = ''; }, 5000);
+    }
+
+    // ------------------------------------------------------------ 編集
+
+    function selectAll() {
+      setSelection(new Set(allPoints(app.model)));
+    }
+
+    function deleteSelection() {
+      const points = [...app.selected];
+      const record = deletePoints(app.model, points);
+      pushHistory(app.history, record);
+      app.selected = new Set();
+      renderLegend();
+      updateUi();
+      scheduleDraw();
+      flash(points.length + '点を削除しました');
+    }
+
+    function enterMoveMode() {
+      app.moveMode = true;
+      app.moveDelta = { lat: 0, lon: 0 };
+      updateMoveCache();
+      updateUi();
+      scheduleDraw();
+    }
+
+    function leaveMoveMode() {
+      app.moveMode = false;
+      app.moveDelta = { lat: 0, lon: 0 };
+      app.moveCache = null;
+      if (app.drag && app.drag.type === 'move') app.drag = null;
+      updateUi();
+      scheduleDraw();
+    }
+
+    function confirmMove() {
+      if (!app.moveMode) return;
+      const { lat, lon } = app.moveDelta;
+      if (lat !== 0 || lon !== 0) {
+        const points = [...app.selected];
+        pushHistory(app.history, movePoints(app.model, points, lat, lon));
+        flash(points.length + '点を移動しました');
+      }
+      leaveMoveMode();
+    }
+
+    function cancelMove() {
+      if (!app.moveMode) return;
+      leaveMoveMode();
+    }
+
+    function undo() {
+      const record = popHistory(app.history);
+      if (!record) return;
+      const points = undoRecord(app.model, record);
+      app.selected = new Set(points);
+      renderLegend();
+      updateUi();
+      scheduleDraw();
+      flash(record.points.length + '点の' + (record.type === 'delete' ? '削除' : '移動') + 'を取り消しました');
+    }
+
+    // ------------------------------------------------------------ ファイル
+
+    async function confirmDiscard() {
+      if (!app.model || !isDirty(app.history)) return true;
+      const answer = await showMessageDialog('変更の破棄', '保存していない変更があります。変更を破棄して続けますか？',
+        [{ label: 'キャンセル', value: false, cancel: true }, { label: '破棄して続ける', value: true, danger: true }]);
+      return answer === true;
+    }
+
+    function rememberFolder(id, name) {
+      if (!id) return;
+      try { localStorage.setItem(LAST_FOLDER_KEY, JSON.stringify({ id, name })); } catch (err) { /* 使えない環境では覚えない */ }
+    }
+
+    function lastFolder() {
+      try { return JSON.parse(localStorage.getItem(LAST_FOLDER_KEY) || 'null'); } catch (err) { return null; }
+    }
+
+    async function openFileDialog() {
+      const fileId = await showOpenDialog();
+      if (fileId) await openFile(fileId);
+    }
+
+    async function openFile(fileId) {
+      if (!(await confirmDiscard())) return;
+      let data;
+      try {
+        data = await withLoading(() => callServer('loadGpx', fileId));
+      } catch (err) {
+        await showMessageDialog('ファイルを開けません', errorMessage(err));
+        return;
+      }
+      let model;
+      try {
+        model = parseGpx(data.content, DOMParser);
+      } catch (err) {
+        await showMessageDialog('ファイルを開けません', data.name + '\n' + errorMessage(err));
+        return;
+      }
+      if (app.moveMode) leaveMoveMode();
+      app.model = model;
+      app.file = { id: data.id, name: data.name, folderId: data.folderId, folderName: data.folderName, lastUpdated: data.lastUpdated, canEdit: data.canEdit };
+      app.selected = new Set();
+      app.history = createHistory(HISTORY_LIMIT);
+      rememberFolder(data.folderId, data.folderName);
+      renderLegend();
+      fitToData();
+      updateUi();
+      scheduleDraw();
+      if (!model.waypoints.length && !model.trackPoints.length) {
+        await showMessageDialog('お知らせ', 'このファイルにはウェイポイントもトラックポイントもありません。');
+      } else if (data.canEdit === false) {
+        flash('このファイルは閲覧のみです。変更は「名前を付けて保存」で保存してください。');
+      } else {
+        flash(data.name + ' を開きました');
+      }
+    }
+
+    async function closeFile() {
+      if (!(await confirmDiscard())) return;
+      app.model = null;
+      app.file = null;
+      app.selected = new Set();
+      app.history = createHistory(HISTORY_LIMIT);
+      renderLegend();
+      updateUi();
+      scheduleDraw();
+    }
+
+    function afterSaved(info) {
+      app.file.lastUpdated = info.lastUpdated;
+      markSaved(app.history);
+      updateUi();
+      flash(app.file.name + ' に保存しました');
+    }
+
+    async function saveFile() {
+      const content = serializeGpx(app.model, XMLSerializer);
+      let force = false;
+      for (;;) {
+        let result;
+        try {
+          result = await withLoading(() => callServer('saveGpx', app.file.id, content, app.file.lastUpdated, force));
+        } catch (err) {
+          await showMessageDialog('保存できません', errorMessage(err));
+          return;
+        }
+        if (result && result.conflict) {
+          const answer = await showMessageDialog('上書きの確認',
+            'このファイルは開いた後に別の場所で更新されています。上書きしますか？\n（上書きしない場合は「名前を付けて保存」をお使いください）',
+            [{ label: 'キャンセル', value: false, cancel: true }, { label: '上書き', value: true, danger: true }]);
+          if (!answer) return;
+          force = true;
+          continue;
+        }
+        afterSaved(result);
+        return;
+      }
+    }
+
+    async function saveFileAs() {
+      const name = await showSaveAsDialog();
+      if (!name) return;
+      const content = serializeGpx(app.model, XMLSerializer);
+      let folderId = app.file.folderId;
+      let overwrite = false;
+      for (;;) {
+        let result;
+        try {
+          result = await withLoading(() => callServer('saveGpxAs', folderId, name, content, overwrite));
+        } catch (err) {
+          await showMessageDialog('保存できません', errorMessage(err));
+          return;
+        }
+        if (result && result.exists) {
+          const answer = await showMessageDialog('上書きの確認', '同じ名前のファイルがあります。上書きしますか？',
+            [{ label: 'キャンセル', value: false, cancel: true }, { label: '上書き', value: true, danger: true }]);
+          if (!answer) return;
+          overwrite = true;
+          continue;
+        }
+        if (result && result.error === 'noPermission') {
+          if (!folderId) {
+            await showMessageDialog('保存できません', 'マイドライブに書き込めません。');
+            return;
+          }
+          const answer = await showMessageDialog('保存先の確認', '元のフォルダに書き込む権限がありません。マイドライブに保存しますか？',
+            [{ label: 'キャンセル', value: false, cancel: true }, { label: 'マイドライブに保存', value: true, primary: true }]);
+          if (!answer) return;
+          folderId = '';
+          overwrite = false;
+          continue;
+        }
+        app.file = { id: result.id, name: result.name, folderId: result.folderId, folderName: result.folderName, lastUpdated: result.lastUpdated, canEdit: true };
+        rememberFolder(result.folderId, result.folderName);
+        afterSaved(result);
+        return;
+      }
+    }
+
+    // ------------------------------------------------------------ ダイアログ
+
+    /** 汎用のモーダルダイアログ。buttons の value で解決する Promise を返す。 */
+    function openDialog({ title, body, buttons, width, onKey }) {
+      return new Promise(resolve => {
+        app.dialogs++;
+        closeMenus();
+        const backdrop = document.createElement('div');
+        backdrop.className = 'dialog-backdrop';
+        const dialog = document.createElement('div');
+        dialog.className = 'dialog';
+        dialog.style.width = (width || 420) + 'px';
+        dialog.innerHTML =
+          '<div class="px-5 pt-4 pb-2 font-bold text-base"></div>' +
+          '<div class="dialog-body px-5 py-2 min-h-0 flex flex-col"></div>' +
+          '<div class="dialog-buttons flex justify-end gap-2 px-5 pt-3 pb-4"></div>';
+        dialog.children[0].textContent = title;
+        dialog.children[1].appendChild(body);
+        backdrop.appendChild(dialog);
+        document.body.appendChild(backdrop);
+
+        let done = false;
+        const close = value => {
+          if (done) return;
+          done = true;
+          document.removeEventListener('keydown', onKeyDown, true);
+          backdrop.remove();
+          app.dialogs--;
+          resolve(value);
+        };
+        const buttonEls = (buttons || []).map(b => {
+          const el = document.createElement('button');
+          el.type = 'button';
+          el.className = 'btn' + (b.primary ? ' btn-primary' : '') + (b.danger ? ' btn-danger' : '');
+          el.textContent = b.label;
+          el.addEventListener('click', () => {
+            const value = typeof b.value === 'function' ? b.value() : b.value;
+            if (value !== undefined) close(value);
+          });
+          dialog.children[2].appendChild(el);
+          return { def: b, el };
+        });
+        const cancel = buttonEls.find(b => b.def.cancel);
+        const primary = buttonEls.find(b => b.def.primary || b.def.danger);
+        function onKeyDown(e) {
+          if (onKey && onKey(e, close)) return;
+          if (e.key === 'Escape') { e.preventDefault(); close(cancel ? cancel.def.value : null); }
+          else if (e.key === 'Enter' && primary && !primary.el.disabled && e.target.tagName !== 'BUTTON') { e.preventDefault(); primary.el.click(); }
+        }
+        document.addEventListener('keydown', onKeyDown, true);
+        setTimeout(() => {
+          const focusTarget = dialog.querySelector('[data-autofocus]') || (primary || buttonEls[0] || {}).el;
+          if (focusTarget) focusTarget.focus();
+        }, 0);
+        if (body.dialogReady) body.dialogReady({ close, buttons: buttonEls });
+      });
+    }
+
+    function showMessageDialog(title, message, buttons) {
+      const body = document.createElement('div');
+      body.className = 'whitespace-pre-wrap text-sm text-gray-700 py-1';
+      body.textContent = message;
+      return openDialog({ title, body, buttons: buttons || [{ label: 'OK', value: true, primary: true, cancel: true }] });
+    }
+
+    function formatSize(bytes) {
+      if (bytes == null) return '';
+      if (bytes < 1024) return bytes + ' B';
+      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+      return (bytes / 1024 / 1024).toFixed(1) + ' MB';
+    }
+
+    function formatDate(iso) {
+      if (!iso) return '';
+      const d = new Date(iso);
+      const p = n => String(n).padStart(2, '0');
+      return d.getFullYear() + '/' + p(d.getMonth() + 1) + '/' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+    }
+
+    /** ファイルを開くダイアログ。選んだファイルの ID を返す (キャンセルは null)。 */
+    function showOpenDialog() {
+      const body = document.createElement('div');
+      body.className = 'flex flex-col gap-2 min-h-0';
+      body.innerHTML =
+        '<div class="flex gap-2">' +
+        '  <input type="search" class="search flex-1 border border-gray-300 rounded-md px-3 py-1.5" placeholder="ファイル名で検索 (Enter)" data-autofocus>' +
+        '  <button type="button" class="btn do-search">検索</button>' +
+        '</div>' +
+        '<div class="flex gap-2 flex-wrap">' +
+        '  <button type="button" class="btn go-recent">最近のファイル</button>' +
+        '  <button type="button" class="btn go-root">マイドライブ</button>' +
+        '  <button type="button" class="btn go-last hidden">前回のフォルダ</button>' +
+        '</div>' +
+        '<div class="crumbs text-sm text-gray-600 flex flex-wrap items-center gap-1 min-h-[1.5rem]"></div>' +
+        '<div class="list border border-gray-200 rounded-md overflow-y-auto" style="height: 50vh"></div>';
+      const list = body.querySelector('.list');
+      const crumbs = body.querySelector('.crumbs');
+      const last = lastFolder();
+      const lastButton = body.querySelector('.go-last');
+      if (last) {
+        lastButton.classList.remove('hidden');
+        lastButton.textContent = '前回のフォルダ（' + last.name + '）';
+      }
+      let selected = null;
+      let ctx = null;
+      let request = 0;
+
+      function setCrumbs(items) {
+        crumbs.innerHTML = '';
+        items.forEach((item, i) => {
+          if (i > 0) crumbs.appendChild(document.createTextNode(' › '));
+          const el = document.createElement(item.id !== undefined ? 'button' : 'span');
+          el.textContent = item.name;
+          if (item.id !== undefined) {
+            el.type = 'button';
+            el.className = 'text-blue-700 hover:underline';
+            el.addEventListener('click', () => showFolder(item.id));
+          } else {
+            el.className = 'font-bold text-gray-800';
+          }
+          crumbs.appendChild(el);
+        });
+      }
+
+      function renderRows(folders, files, showFolderName) {
+        list.innerHTML = '';
+        selected = null;
+        updateOpenButton();
+        if (!folders.length && !files.length) {
+          list.innerHTML = '<div class="p-4 text-sm text-gray-500">GPX ファイルがありません</div>';
+          return;
+        }
+        const add = (item, isFolder) => {
+          const row = document.createElement('div');
+          row.className = 'file-row';
+          row.innerHTML = '<span></span><span class="truncate"><span class="name"></span><span class="sub block"></span></span><span class="sub"></span><span class="sub text-right"></span>';
+          row.children[0].textContent = isFolder ? '📁' : '📄';
+          row.querySelector('.name').textContent = item.name;
+          const sub = row.children[1].querySelector('.sub');
+          if (showFolderName && item.folderName) sub.textContent = item.folderName; else sub.remove();
+          row.children[2].textContent = isFolder ? '' : formatDate(item.lastUpdated);
+          row.children[3].textContent = isFolder ? '' : formatSize(item.size);
+          row.addEventListener('click', () => {
+            list.querySelectorAll('.is-selected').forEach(el => el.classList.remove('is-selected'));
+            row.classList.add('is-selected');
+            selected = { item, isFolder };
+            updateOpenButton();
+          });
+          row.addEventListener('dblclick', () => {
+            selected = { item, isFolder };
+            activate();
+          });
+          list.appendChild(row);
+        };
+        folders.forEach(f => add(f, true));
+        files.forEach(f => add(f, false));
+      }
+
+      async function load(task, crumbsBefore) {
+        const id = ++request;
+        list.innerHTML = '<div class="p-6 flex justify-center"><div class="spinner"></div></div>';
+        setCrumbs(crumbsBefore);
+        try {
+          const result = await task();
+          if (id === request) return result;
+        } catch (err) {
+          if (id === request) list.innerHTML = '';
+          if (id === request) {
+            const msg = document.createElement('div');
+            msg.className = 'p-4 text-sm text-red-700';
+            msg.textContent = errorMessage(err);
+            list.appendChild(msg);
+          }
+        }
+        return null;
+      }
+
+      async function showRecent() {
+        const files = await load(() => callServer('listRecentGpxFiles'), [{ name: '最近更新された GPX ファイル' }]);
+        if (files) renderRows([], files, true);
+      }
+
+      async function showFolder(folderId) {
+        const result = await load(() => callServer('listFolder', folderId || ''), [{ name: '読み込み中…' }]);
+        if (!result) return;
+        setCrumbs(result.parents.concat([{ name: result.folder.name }]));
+        renderRows(result.folders, result.files, false);
+      }
+
+      async function search() {
+        const q = body.querySelector('.search').value.trim();
+        if (!q) return showRecent();
+        const files = await load(() => callServer('searchGpxFiles', q), [{ name: '「' + q + '」の検索結果' }]);
+        if (files) renderRows([], files, true);
+      }
+
+      function updateOpenButton() {
+        if (ctx) ctx.buttons[1].el.disabled = !selected;
+      }
+
+      function activate() {
+        if (!selected) return;
+        if (selected.isFolder) showFolder(selected.item.id);
+        else ctx.close(selected.item.id);
+      }
+
+      body.querySelector('.do-search').addEventListener('click', search);
+      body.querySelector('.go-recent').addEventListener('click', showRecent);
+      body.querySelector('.go-root').addEventListener('click', () => showFolder(''));
+      lastButton.addEventListener('click', () => last && showFolder(last.id));
+      body.dialogReady = c => { ctx = c; updateOpenButton(); showRecent(); };
+
+      return openDialog({
+        title: 'ファイルを開く',
+        body,
+        width: 680,
+        buttons: [
+          { label: 'キャンセル', value: null, cancel: true },
+          { label: '開く', primary: true, value: () => { activate(); return undefined; } }
+        ],
+        onKey: e => {
+          if (e.key === 'Enter' && e.target.classList && e.target.classList.contains('search')) {
+            e.preventDefault();
+            search();
+            return true;
+          }
+          if (e.key === 'Enter' && e.target.tagName !== 'BUTTON' && selected) {
+            e.preventDefault();
+            activate();
+            return true;
+          }
+          return false;
+        }
+      });
+    }
+
+    function defaultSaveAsName(name) {
+      const base = String(name || 'track').replace(/\.gpx$/i, '');
+      return base + '_edit.gpx';
+    }
+
+    function validateFileName(name) {
+      const trimmed = name.trim();
+      if (!trimmed) return 'ファイル名を入力してください。';
+      if (/[\/\u0000-\u001f]/.test(trimmed)) return 'ファイル名に使えない文字（/ 等）が含まれています。';
+      return '';
+    }
+
+    /** 名前を付けて保存ダイアログ。入力したファイル名を返す (キャンセルは null)。 */
+    function showSaveAsDialog() {
+      const body = document.createElement('div');
+      body.className = 'flex flex-col gap-2 text-sm';
+      body.innerHTML =
+        '<label class="flex flex-col gap-1">ファイル名' +
+        '  <input type="text" class="name border border-gray-300 rounded-md px-3 py-1.5" data-autofocus>' +
+        '</label>' +
+        '<div class="error text-red-700 min-h-[1.25rem]"></div>' +
+        '<div class="text-gray-600">保存先: <span class="folder"></span></div>';
+      const input = body.querySelector('.name');
+      const error = body.querySelector('.error');
+      input.value = defaultSaveAsName(app.file.name);
+      body.querySelector('.folder').textContent = app.file.folderName || '元のファイルと同じフォルダ';
+      let ctx = null;
+      const validate = () => {
+        const message = validateFileName(input.value);
+        error.textContent = message;
+        if (ctx) ctx.buttons[1].el.disabled = !!message;
+        return !message;
+      };
+      input.addEventListener('input', validate);
+      body.dialogReady = c => {
+        ctx = c;
+        validate();
+        setTimeout(() => {
+          const dot = input.value.toLowerCase().lastIndexOf('.gpx');
+          input.setSelectionRange(0, dot > 0 ? dot : input.value.length);
+        }, 0);
+      };
+      return openDialog({
+        title: '名前を付けて保存',
+        body,
+        width: 440,
+        buttons: [
+          { label: 'キャンセル', value: null, cancel: true },
+          { label: '保存', primary: true, value: () => (validate() ? input.value.trim() : undefined) }
+        ],
+        onKey: (e, close) => {
+          if (e.key === 'Enter' && e.target === input) {
+            e.preventDefault();
+            if (validate()) close(input.value.trim());
+            return true;
+          }
+          return false;
+        }
+      });
+    }
+
+    // ------------------------------------------------------------ 開発用のサーバーのモック (GAS 外で開いたとき)
+
+    let devStore = null;
+
+    function devSampleGpx(name, tracks, waypoints) {
+      const lines = ['<?xml version="1.0" encoding="UTF-8"?>',
+        '<gpx version="1.1" creator="gpxedit sample" xmlns="http://www.topografix.com/GPX/1/1">',
+        '  <metadata><name>' + name + '</name></metadata>'];
+      for (const w of waypoints) {
+        lines.push('  <wpt lat="' + w[0] + '" lon="' + w[1] + '"><ele>' + w[3] + '</ele><name>' + w[2] + '</name></wpt>');
+      }
+      for (const t of tracks) {
+        lines.push('  <trk>', '    <name>' + t.name + '</name>');
+        for (const seg of t.segments) {
+          lines.push('    <trkseg>');
+          for (const p of seg) {
+            lines.push('      <trkpt lat="' + p[0].toFixed(7) + '" lon="' + p[1].toFixed(7) + '"><ele>' + p[2].toFixed(1) + '</ele><time>' + p[3] + '</time></trkpt>');
+          }
+          lines.push('    </trkseg>');
+        }
+        lines.push('  </trk>');
+      }
+      lines.push('</gpx>');
+      return lines.join('\n') + '\n';
+    }
+
+    function devTrack(lat, lon, count, step, seed) {
+      const points = [];
+      let t = Date.UTC(2026, 9, 1, 0, 0, 0);
+      for (let i = 0; i < count; i++) {
+        const a = i / 40 + seed;
+        lat += Math.sin(a) * step;
+        lon += Math.cos(a * 0.7) * step;
+        t += 10000;
+        points.push([lat, lon, 500 + 200 * Math.sin(i / 50), new Date(t).toISOString()]);
+      }
+      return points;
+    }
+
+    function devInit() {
+      if (devStore) return devStore;
+      const now = new Date().toISOString();
+      const small = devSampleGpx('高尾山', [
+        { name: '登り', segments: [devTrack(35.625, 139.243, 120, 0.0002, 0)] },
+        { name: '下り', segments: [devTrack(35.632, 139.25, 60, 0.0002, 2), devTrack(35.628, 139.26, 60, 0.0002, 4)] }
+      ], [[35.6251, 139.2437, '高尾山口駅', 190], [35.6254, 139.2435, '山頂', 599]]);
+      const large = devSampleGpx('大きなファイル', [
+        { name: '長距離1', segments: [devTrack(35.5, 139.0, 20000, 0.0003, 1)] },
+        { name: '長距離2', segments: [devTrack(35.6, 139.3, 20000, 0.0003, 3)] }
+      ], []);
+      devStore = {
+        folders: { root: { id: 'root', name: 'マイドライブ', parent: null }, f1: { id: 'f1', name: '山行記録', parent: 'root' } },
+        files: {
+          a: { id: 'a', name: 'takao.gpx', folder: 'f1', content: small, lastUpdated: now, canEdit: true },
+          b: { id: 'b', name: 'large.gpx', folder: 'root', content: large, lastUpdated: now, canEdit: true },
+          c: { id: 'c', name: 'readonly.gpx', folder: 'root', content: small, lastUpdated: now, canEdit: false },
+          d: { id: 'd', name: 'broken.gpx', folder: 'root', content: '<gpx><trk>', lastUpdated: now, canEdit: true }
+        },
+        nextId: 1
+      };
+      return devStore;
+    }
+
+    function devServer(name, args) {
+      const s = devInit();
+      const info = f => ({ id: f.id, name: f.name, size: f.content.length, lastUpdated: f.lastUpdated, folderName: s.folders[f.folder].name });
+      const handlers = {
+        listFolder(folderId) {
+          const folder = s.folders[folderId || 'root'];
+          if (!folder) throw new Error('フォルダが見つかりません。');
+          const parents = [];
+          for (let p = folder.parent; p; p = s.folders[p].parent) parents.unshift({ id: p, name: s.folders[p].name });
+          return {
+            folder: { id: folder.id, name: folder.name }, parents,
+            folders: Object.values(s.folders).filter(f => f.parent === folder.id).map(f => ({ id: f.id, name: f.name })),
+            files: Object.values(s.files).filter(f => f.folder === folder.id).map(info)
+          };
+        },
+        listRecentGpxFiles: () => Object.values(s.files).map(info),
+        searchGpxFiles: q => Object.values(s.files).filter(f => f.name.includes(q)).map(info),
+        loadGpx(id) {
+          const f = s.files[id];
+          if (!f) throw new Error('ファイルまたはフォルダが見つからないか、アクセス権がありません。');
+          return { ...info(f), content: f.content, folderId: f.folder, canEdit: f.canEdit };
+        },
+        saveGpx(id, content, expected, force) {
+          const f = s.files[id];
+          if (!force && expected && f.lastUpdated !== expected) return { conflict: true, lastUpdated: f.lastUpdated };
+          f.content = content;
+          f.lastUpdated = new Date().toISOString();
+          console.log('[dev] saved', f.name, content);
+          return info(f);
+        },
+        saveGpxAs(folderId, name, content, overwrite) {
+          const folder = folderId || 'root';
+          const fileName = /\.gpx$/i.test(name) ? name : name + '.gpx';
+          let f = Object.values(s.files).find(x => x.folder === folder && x.name === fileName);
+          if (f && !overwrite) return { exists: true };
+          if (!f) {
+            f = { id: 'n' + s.nextId++, name: fileName, folder, canEdit: true };
+            s.files[f.id] = f;
+          }
+          f.content = content;
+          f.lastUpdated = new Date().toISOString();
+          console.log('[dev] saved as', f.name, content);
+          return { ...info(f), folderId: folder, canEdit: true };
+        }
+      };
+      return new Promise((resolve, reject) => setTimeout(() => {
+        try { resolve(handlers[name](...args)); } catch (err) { reject(err); }
+      }, 300));
+    }
+
+    // ------------------------------------------------------------ 起動
+
+    function startupFileId() {
+      return new Promise(resolve => {
+        if (typeof google !== 'undefined' && google.script && google.script.url) {
+          google.script.url.getLocation(loc => resolve((loc.parameter && loc.parameter.fileId) || null));
+        } else {
+          resolve(new URLSearchParams(location.search).get('fileId'));
+        }
+      });
+    }
+
+    function init() {
+      initMap();
+      initMenus();
+      initMouse();
+      initKeyboard();
+      $('move-confirm').addEventListener('click', confirmMove);
+      $('move-cancel').addEventListener('click', cancelMove);
+      $('legend-toggle').addEventListener('click', () => {
+        const collapsed = $('legend').classList.toggle('is-collapsed');
+        $('legend-toggle').textContent = collapsed ? '▸' : '▾';
+        $('legend-toggle').title = collapsed ? '開く' : '折りたたむ';
+      });
+      window.addEventListener('beforeunload', e => {
+        if (app.model && isDirty(app.history)) {
+          e.preventDefault();
+          e.returnValue = '';
+        }
+      });
+      updateUi();
+      startupFileId().then(id => { if (id) openFile(id); });
+    }
+
+    init();
+  </script>
+</body>
+</html>
