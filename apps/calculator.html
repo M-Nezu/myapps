@@ -69,8 +69,12 @@
         
         .buttons {
             display: grid;
-            grid-template-columns: repeat(4, 1fr);
+            grid-template-columns: repeat(4, minmax(0, 1fr));
             gap: 10px;
+        }
+
+        .buttons button {
+            padding: 20px 0;
         }
         
         button {
@@ -104,16 +108,47 @@
         .equals-btn {
             background: #4caf50;
             color: white;
-            grid-column: span 2;
+            grid-row: span 2;
         }
         
         .clear-btn {
             background: #f44336;
             color: white;
+            grid-column: span 2;
         }
         
         .zero-btn {
             grid-column: span 2;
+        }
+
+        .history {
+            margin-top: 20px;
+            color: #333;
+        }
+
+        .history-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+        }
+
+        .history-clear {
+            padding: 8px;
+            font-size: 0.9em;
+        }
+
+        .history-list {
+            max-height: 200px;
+            overflow-y: auto;
+            list-style: none;
+            margin-top: 10px;
+            word-break: break-all;
+        }
+
+        .history-list li {
+            padding: 8px 0;
+            border-bottom: 1px solid #eee;
         }
     </style>
 </head>
@@ -125,7 +160,7 @@
         <div id="display" class="display">0</div>
         <div class="buttons">
             <button class="clear-btn" onclick="clearDisplay()">C</button>
-            <button class="operator-btn" onclick="appendOperator('/')">/</button>
+            <button class="operator-btn" onclick="appendOperator('/')">÷</button>
             <button class="operator-btn" onclick="appendOperator('*')">×</button>
             
             <button class="num-btn" onclick="appendNumber('7')">7</button>
@@ -146,6 +181,13 @@
             <button class="num-btn zero-btn" onclick="appendNumber('0')">0</button>
             <button class="num-btn" onclick="appendNumber('.')">.</button>
         </div>
+        <section class="history" aria-labelledby="history-title">
+            <div class="history-header">
+                <h2 id="history-title">計算履歴</h2>
+                <button class="history-clear" onclick="clearHistory()">履歴を消去</button>
+            </div>
+            <ol id="history-list" class="history-list"></ol>
+        </section>
     </div>
     
     <script>
@@ -154,6 +196,42 @@
         let previousValue = '';
         let operator = '';
         let shouldResetDisplay = false;
+        let history = [];
+
+        try {
+            const savedHistory = JSON.parse(localStorage.getItem('calculator_history') || '[]');
+            if (Array.isArray(savedHistory)) {
+                history = savedHistory.filter(entry => typeof entry === 'string').slice(0, 100);
+            }
+        } catch (e) {
+            // Keep the calculator usable if storage is unavailable or invalid.
+        }
+
+        function updateHistory() {
+            const list = document.getElementById('history-list');
+            list.replaceChildren();
+            history.forEach(entry => {
+                const item = document.createElement('li');
+                item.textContent = entry;
+                list.appendChild(item);
+            });
+        }
+
+        function saveHistory() {
+            try {
+                localStorage.setItem('calculator_history', JSON.stringify(history));
+            } catch (e) {
+                // History remains available for the current session.
+            }
+            updateHistory();
+        }
+
+        function clearHistory() {
+            history = [];
+            saveHistory();
+        }
+
+        updateHistory();
         
         function updateDisplay() {
             display.textContent = currentValue;
@@ -161,7 +239,7 @@
         
         function appendNumber(num) {
             if (shouldResetDisplay) {
-                currentValue = num;
+                currentValue = num === '.' ? '0.' : num;
                 shouldResetDisplay = false;
             } else {
                 if (currentValue === '0' && num !== '.') {
@@ -208,6 +286,10 @@
                     return;
             }
             
+            const symbol = operator === '*' ? '×' : operator === '/' ? '÷' : operator;
+            history.unshift(`${previousValue} ${symbol} ${currentValue} = ${result}`);
+            history = history.slice(0, 100);
+            saveHistory();
             currentValue = result.toString();
             operator = '';
             previousValue = '';
