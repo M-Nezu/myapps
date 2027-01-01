@@ -1,4 +1,4 @@
-const CACHE_NAME = 'myapps-v4';
+const CACHE_NAME = 'myapps-v5';
 const urlsToCache = [
   '/myapps/',
   '/myapps/index.html',
