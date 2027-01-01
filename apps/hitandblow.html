@@ -369,9 +369,11 @@
                 type="text" 
                 id="guessInput" 
                 inputmode="none"
+                readonly
                 maxlength="4" 
                 placeholder="4桁"
                 autocomplete="off"
+                aria-label="4桁の予想数字"
             >
             <button class="btn btn-primary" id="guessBtn" onclick="makeGuess()">推測</button>
             <button class="btn btn-secondary" onclick="resetGame()">新しいゲーム</button>
@@ -530,7 +532,6 @@
                 showMessage(`おめでとうございます！${attempts}回で正解しました！`, 'success');
             } else {
                 document.getElementById('guessInput').value = '';
-                document.getElementById('guessInput').focus();
             }
         }
         
@@ -554,9 +555,25 @@
         // ゲームを開始
         initGame();
         
-        // Enterキーで推測
-        document.getElementById('guessInput').addEventListener('keypress', (e) => {
-            if (e.key === 'Enter' && !gameOver) {
+        // Physical keyboard support without opening a software keyboard
+        document.addEventListener('keydown', (e) => {
+            if (gameOver) return;
+            const targetIsButton = e.target instanceof HTMLButtonElement;
+
+            if (/^[0-9]$/.test(e.key)) {
+                e.preventDefault();
+                const input = document.getElementById('guessInput');
+                if (input.value.length < 4) {
+                    input.value += e.key;
+                }
+            } else if (e.key === 'Backspace' || e.key === 'Delete') {
+                e.preventDefault();
+                const input = document.getElementById('guessInput');
+                input.value = input.value.slice(0, -1);
+            }
+
+            if (e.key === 'Enter' && !targetIsButton) {
+                e.preventDefault();
                 makeGuess();
             }
         });
@@ -571,7 +588,6 @@
             const input = document.getElementById('guessInput');
             if (input.value.length < 4 && !gameOver) {
                 input.value += digit;
-                input.focus();
             }
         }
         
@@ -579,7 +595,6 @@
             const input = document.getElementById('guessInput');
             if (!gameOver) {
                 input.value = input.value.slice(0, -1);
-                input.focus();
             }
         }
         
@@ -587,7 +602,6 @@
             const input = document.getElementById('guessInput');
             if (!gameOver) {
                 input.value = '';
-                input.focus();
             }
         }
     </script>
