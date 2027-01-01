@@ -1,11 +1,12 @@
-const CACHE_NAME = 'myapps-v3';
+const CACHE_NAME = 'myapps-v4';
 const urlsToCache = [
   '/myapps/',
   '/myapps/index.html',
   '/myapps/apps/calculator.html',
   '/myapps/apps/timer.html',
   '/myapps/apps/todo.html',
-  '/myapps/apps/notepad.html'
+  '/myapps/apps/notepad.html',
+  '/myapps/apps/hitandblow.html'
 ];
 
 // Install event - cache resources
