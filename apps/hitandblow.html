@@ -14,11 +14,12 @@
         body {
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
             background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            min-height: 100vh;
+            height: 100vh;
+            height: 100dvh;
             display: flex;
             flex-direction: column;
             align-items: center;
-            overflow: auto;
+            overflow: hidden;
             padding: 60px 10px 10px;
         }
         
@@ -47,30 +48,40 @@
             padding: 20px 15px;
             box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
             max-width: 600px;
+            height: 100%;
+            max-height: 700px;
             width: 100%;
             margin: auto;
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+            grid-template-rows: auto auto auto auto auto auto minmax(0, 1fr);
+            column-gap: 10px;
+        }
+
+        .game-container > :not(.history):not(.numpad-container) {
+            grid-column: 1 / -1;
         }
         
         h1 {
             text-align: center;
             color: #333;
-            margin-bottom: 10px;
+            margin-bottom: 5px;
             font-size: 1.5em;
         }
         
         .instructions {
             background: #f5f5f5;
-            padding: 12px;
+            padding: 6px;
             border-radius: 10px;
-            margin-bottom: 15px;
+            margin-bottom: 5px;
             color: #666;
             font-size: 0.85em;
-            line-height: 1.5;
+            line-height: 1.3;
         }
         
         .game-status {
             text-align: center;
-            margin-bottom: 15px;
+            margin-bottom: 5px;
             font-size: 1em;
             color: #333;
         }
@@ -78,14 +89,14 @@
         .input-section {
             display: flex;
             gap: 8px;
-            margin-bottom: 15px;
+            margin-bottom: 5px;
             flex-wrap: wrap;
         }
         
         #guessInput {
             flex: 1;
             min-width: 120px;
-            padding: 12px;
+            padding: 8px;
             font-size: 1.3em;
             border: 2px solid #ddd;
             border-radius: 10px;
@@ -128,53 +139,58 @@
         }
         
         .history {
-            margin-top: 15px;
+            grid-row: 7;
+            margin-top: 5px;
+            display: flex;
+            flex-direction: column;
+            min-height: 0;
         }
         
         .history-title {
             font-weight: bold;
-            margin-bottom: 8px;
+            margin-bottom: 4px;
             color: #333;
             font-size: 0.95em;
         }
         
         .history-list {
-            max-height: 200px;
+            flex: 1;
+            min-height: 0;
             overflow-y: auto;
             border: 1px solid #ddd;
             border-radius: 10px;
-            padding: 8px;
+            padding: 4px;
         }
         
         .history-item {
             display: flex;
             justify-content: space-between;
             align-items: center;
-            padding: 8px;
-            margin-bottom: 5px;
+            padding: 1px 4px;
+            margin-bottom: 1px;
             background: #f5f5f5;
             border-radius: 8px;
-            font-size: 0.9em;
+            font-size: 0.8em;
         }
         
         .guess-number {
             font-size: 1.1em;
             font-weight: bold;
-            letter-spacing: 0.2em;
+            letter-spacing: 0.1em;
             color: #333;
         }
         
         .result {
             display: flex;
-            gap: 10px;
-            flex-wrap: wrap;
+            gap: 3px;
         }
         
         .hit, .blow {
-            padding: 4px 12px;
+            padding: 2px 4px;
             border-radius: 5px;
             font-weight: bold;
             font-size: 0.85em;
+            white-space: nowrap;
         }
         
         .hit {
@@ -189,11 +205,15 @@
         
         .message {
             text-align: center;
-            padding: 15px;
-            margin: 15px 0;
+            padding: 5px;
+            margin: 5px 0;
             border-radius: 10px;
             font-size: 1em;
             font-weight: bold;
+        }
+
+        .message:empty {
+            display: none;
         }
         
         .success-message {
@@ -209,13 +229,16 @@
         .stats {
             display: flex;
             justify-content: space-around;
-            margin-top: 15px;
-            padding: 12px;
+            margin-top: 5px;
+            padding: 4px;
             background: #f5f5f5;
             border-radius: 10px;
         }
         
         .stat-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
             text-align: center;
         }
         
@@ -232,10 +255,14 @@
         
         /* Software Number Pad */
         .numpad-container {
-            margin-top: 15px;
-            padding: 15px;
+            grid-row: 7;
+            margin-top: 5px;
+            padding: 10px;
             background: #f8f9fa;
             border-radius: 15px;
+            display: flex;
+            flex-direction: column;
+            min-height: 0;
         }
         
         .numpad-title {
@@ -252,10 +279,13 @@
             gap: 10px;
             max-width: 250px;
             margin: 0 auto;
+            width: 100%;
+            flex: 1;
+            min-height: 0;
         }
         
         .numpad-btn {
-            padding: 15px;
+            padding: 0;
             font-size: 1.3em;
             font-weight: bold;
             background: white;
@@ -319,7 +349,7 @@
             
             .instructions {
                 font-size: 0.8em;
-                padding: 10px;
+                padding: 6px;
             }
             
             .input-section {
@@ -331,17 +361,84 @@
                 font-size: 0.9em;
             }
             
-            .history-list {
-                max-height: 150px;
-            }
-            
             .numpad {
                 gap: 8px;
             }
             
             .numpad-btn {
-                padding: 12px;
+                padding: 0;
                 font-size: 1.2em;
+            }
+        }
+
+        @media (max-height: 500px) and (min-width: 520px) {
+            body {
+                padding: 45px 10px 5px;
+            }
+
+            .game-container {
+                max-width: 900px;
+                padding: 10px;
+                grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr);
+                grid-template-rows: repeat(6, auto);
+            }
+
+            .game-container > :not(.history):not(.numpad-container) {
+                grid-column: 1;
+            }
+
+            h1 {
+                font-size: 1.1em;
+                margin-bottom: 2px;
+            }
+
+            .instructions {
+                font-size: 0.7em;
+                line-height: 1.1;
+                padding: 3px;
+            }
+
+            .game-status {
+                margin-bottom: 2px;
+            }
+
+            .input-section {
+                flex-wrap: nowrap;
+            }
+
+            #guessInput {
+                min-width: 0;
+                width: 0;
+                padding: 6px;
+            }
+
+            .btn {
+                padding: 8px 5px;
+                font-size: 0.75em;
+            }
+
+            .message {
+                font-size: 0.75em;
+                padding: 3px;
+                margin: 2px 0;
+            }
+
+            .stats {
+                margin-top: 2px;
+                padding: 2px;
+            }
+
+            .history, .numpad-container {
+                grid-row: 1 / 7;
+                margin-top: 0;
+            }
+
+            .history {
+                grid-column: 2;
+            }
+
+            .numpad-container {
+                grid-column: 3;
             }
         }
     </style>
